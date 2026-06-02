@@ -1,0 +1,7 @@
+node_modules
+dist
+.vite
+.chrome-debug
+test-results
+preview*.png
+*.log
