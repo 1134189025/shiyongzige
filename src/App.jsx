@@ -4,29 +4,8 @@ const resultText = {
   eligible: "有试用资格",
   "not-eligible": "暂无试用资格",
   "jwt-expired": "Token 已过期",
+  invalid: "Token 无效",
 };
-
-function decodeBase64Url(value) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  return decodeURIComponent(
-    atob(padded)
-      .split("")
-      .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, "0")}`)
-      .join(""),
-  );
-}
-
-function parseJwtPayload(token) {
-  const [, payload] = token.split(".");
-  if (!payload) return {};
-
-  try {
-    return JSON.parse(decodeBase64Url(payload));
-  } catch {
-    return {};
-  }
-}
 
 function extractTokens(input) {
   const text = String(input || "");
@@ -59,36 +38,13 @@ function extractTokens(input) {
   return Array.from(tokens);
 }
 
-function buildPreviewResult(token, index) {
-  const payload = parseJwtPayload(token);
-  const now = Math.floor(Date.now() / 1000);
-  const exp = Number(payload.exp || 0);
-
-  if (exp > 0 && exp < now) {
-    return {
-      id: index + 1,
-      account: payload.email || `账号 ${index + 1}`,
-      status: "jwt-expired",
-    };
-  }
-
-  const score = token.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  const eligible = score % 3 !== 0;
-
-  return {
-    id: index + 1,
-    account: payload.email || `账号 ${index + 1}`,
-    status: eligible ? "eligible" : "not-eligible",
-  };
-}
-
 function App() {
   const [input, setInput] = useState("");
   const [results, setResults] = useState([]);
   const [message, setMessage] = useState("检测结果会显示在这里");
   const [isChecking, setIsChecking] = useState(false);
 
-  function checkEligibility() {
+  async function checkEligibility() {
     const tokens = extractTokens(input);
 
     if (!tokens.length) {
@@ -100,11 +56,26 @@ function App() {
     setIsChecking(true);
     setMessage("正在检测...");
 
-    window.setTimeout(() => {
-      setResults(tokens.map((token, index) => buildPreviewResult(token, index)));
+    try {
+      const response = await fetch("/api/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tokens }),
+      });
+      const payload = await response.json();
+
+      if (!response.ok || !payload.results) {
+        throw new Error(payload.error || "检测失败");
+      }
+
+      setResults(payload.results);
       setMessage(`已完成 ${tokens.length} 个账号检测`);
+    } catch (error) {
+      setResults([]);
+      setMessage(error.message || "检测失败，请稍后重试。");
+    } finally {
       setIsChecking(false);
-    }, 500);
+    }
   }
 
   return (
@@ -141,7 +112,7 @@ function App() {
               {results.map((item) => (
                 <div className="result-item" key={`${item.account}-${item.id}`}>
                   <span>{item.account}</span>
-                  <strong className={item.status}>{resultText[item.status]}</strong>
+                  <strong className={item.status}>{resultText[item.status] || "检测失败"}</strong>
                 </div>
               ))}
             </div>

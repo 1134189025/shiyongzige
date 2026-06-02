@@ -183,7 +183,8 @@ button:disabled {
   color: var(--bad);
 }
 
-.jwt-expired {
+.jwt-expired,
+.invalid {
   color: var(--warn);
 }
 
